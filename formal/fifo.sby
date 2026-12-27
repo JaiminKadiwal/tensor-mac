@@ -1,0 +1,29 @@
+# SymbiYosys job for the FIFO: every word leaves intact and in order, and the count never passes DEPTH.
+# Unbounded proof (k-induction) at three depths, plus a cover run showing that full, and full then
+# empty, are reachable. The properties live in the `ifdef FORMAL block of rtl/common/fifo.sv.
+
+[tasks]
+d10 prf
+d8 prf
+d1 prf
+reach
+
+[options]
+prf: mode prove
+reach: mode cover
+prf: depth 15
+reach: depth 30
+
+[engines]
+smtbmc z3
+
+[script]
+read -formal -D FORMAL fifo.sv
+d10: hierarchy -top fifo -chparam DEPTH 10
+reach: hierarchy -top fifo -chparam DEPTH 10
+d8: hierarchy -top fifo -chparam DEPTH 8
+d1: hierarchy -top fifo -chparam DEPTH 1
+prep -top fifo
+
+[files]
+../rtl/common/fifo.sv

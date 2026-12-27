@@ -6,4 +6,6 @@ rtl/core/pe.sv
 rtl/core/systolic_array.sv
 rtl/ctrl/ctrl.sv
 rtl/ctrl/skew_feeder.sv
+rtl/common/fifo.sv
 rtl/top/tile_engine.sv
+rtl/top/tensor_mac_top.sv

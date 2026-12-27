@@ -11,12 +11,15 @@ Each requirement names the test that checks it. Results are in [verification.md]
 | R5 | `start_i` is ignored while a tile is in flight (`busy_o` = 1) | `test_ctrl`, `test_tile_engine` (random start pulses while busy) |
 | R6 | Tiles run back to back with no reset between them | `test_tile_engine` (one reset per 300 tiles) |
 | R7 | `load_o` is high for exactly K cycles per tile; operand ports are ignored when it is low | `test_tile_engine` (random junk on the ports when `load_o` = 0) |
-| R8 | Synchronous active-high `rst_i` returns every block to idle with zeroed registers, from any state | `test_ctrl`, `test_skew_feeder` (random resets mid-tile) |
+| R8 | Synchronous active-high `rst_i` returns every block to idle with zeroed registers (FIFO storage excepted), from any state | `test_ctrl`, `test_skew_feeder`, `test_fifo`, `test_tensor_mac_top` (random resets mid-traffic) |
 | R9 | N, DW, K are per-instance parameters; widths derived from them can't be set by hand | `tmac_pkg` functions as `localparam`s; regressions at 4 sizes |
+| R10 | `tensor_mac_top` returns every tile exactly once, in order, for any valid/ready pattern on both sides | `test_tensor_mac_top` (random rates from 5% to 100%, 6 sizes) |
+| R11 | A stalled output beat doesn't change; `in_ready_o` and `out_valid_o` don't depend on `in_valid_i` or `out_ready_i` in the same cycle | `test_tensor_mac_top` (checked every cycle) |
+| R12 | With both sides always on, a tile takes `2(N-1) + K + 2` cycles, so utilization is `K / (2(N-1) + K + 2)` | `test_tensor_mac_top` (exact cycle checks) |
+| R13 | With the receiver stopped, exactly 3K beats are accepted and none is lost | `test_tensor_mac_top` |
 
 ## Out of scope for now
 
-- Ready/valid operand and result streams, backpressure, utilization measurement: M15 (`tensor_mac_top`).
 - Matrices bigger than N x N: tiled by the caller, one N x N tile per `start_i`.
 - Weight-stationary dataflow: stretch goal, see [arch.md](arch.md#planned-variant-weight-stationary).
 - FPGA timing and utilization: M16.

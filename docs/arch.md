@@ -76,13 +76,21 @@ LATENCY = 2(N-1) + K      (wavefront fill and drain 2(N-1), plus accumulation de
 - `skew_feeder` turns one unskewed operand step into the diagonal wavefront and pads with zeros.
 - `systolic_array` is the compute grid; `pe` = `mac` + relays.
 
-## Planned top level (M15)
+## Stream top level
 
-`tensor_mac_top` wraps `tile_engine` with three ready/valid streams: A columns in, B rows in,
-C results out. Operand buses are `N*DW` wide, the result bus `N*ACC_W`. A transfer fires when
-`valid` and `ready` are both high on a clock edge. With two symmetric input streams the house
-`in_valid_i`/`in_ready_o` names would be ambiguous, so the inputs are prefixed `a_`/`b_` and the
-output keeps `out_valid_o`/`out_ready_i`.
+```
+in_*  -->  fifo (K steps)  -->  tile_engine  -- c_o -->  output register  -->  out_*
+               | full               ^                         |
+               +--> start rule -----+<-- result waiting? -----+
+```
+
+`tensor_mac_top` puts one ready/valid stream on each side of `tile_engine`. `tile_engine` can't wait for a
+late step, so a tile starts only when all K are buffered. The result moves to an output register, so
+the next tile runs while the rows are sent. Rules and timing are in [interfaces.md](interfaces.md#tensor_mac_top),
+the reasons in decisions 012 to 015.
+
+Utilization is `K / (2(N-1) + K + 2)` at best: 50% at N = 4, K = 8 and 80% at K = 32. The fill, drain, start
+and DONE cycles don't grow with K, so longer tiles use the array better.
 
 ## Planned variant: weight-stationary
 

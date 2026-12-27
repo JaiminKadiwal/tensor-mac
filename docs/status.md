@@ -9,6 +9,11 @@
 | Controller | `rtl/ctrl/ctrl.sv` | Done, verified at 3 sizes |
 | Feeder | `rtl/ctrl/skew_feeder.sv` | Done, verified at 2 sizes |
 | Tile engine | `rtl/top/tile_engine.sv` | Done, verified at 4 sizes |
-| Stream top level | `rtl/top/tensor_mac_top.sv` | Next (M15): ready/valid streams, backpressure, utilization |
+| FIFO | `rtl/common/fifo.sv` | Done, verified at 3 depths (cocotb, formal) |
+| Stream top level | `rtl/top/tensor_mac_top.sv` | Done, verified at 6 sizes |
 | Formal on control | | M16: e.g. `load_o` high exactly K cycles per tile, `done_o` never while `en_o` |
 | FPGA build | | M16: Vivado on `xc7a35tcpg236-1`, LUT/DSP/Fmax |
+
+## Open
+
+- M15 design walkthrough of `tensor_mac_top`: parked 2026-12-27, to do before the project is called finished.

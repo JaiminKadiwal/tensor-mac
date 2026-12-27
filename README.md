@@ -4,7 +4,7 @@
 
 A parameterized **signed-integer systolic-array matrix-multiply engine** in SystemVerilog, verified three ways:
 constrained-random cocotb regression against NumPy, an unbounded formal proof with SymbiYosys, and mutation
-testing to show the tests catch real bugs. Open-source tools only; one `make` reproduces every result below.
+testing to show the tests catch real bugs. Open-source tools only; one `make` reproduces every check count and proof below.
 
 ## Results
 
@@ -18,11 +18,13 @@ testing to show the tests catch real bugs. Open-source tools only; one `make` re
 | `ctrl` | tile FSM: IDLE, FEED, DRAIN, DONE | cocotb vs a cycle-contract model, random starts and resets | 25,000 checks at each of 3 sizes |
 | `skew_feeder` | lane i delayed i cycles, zero padding | cocotb vs per-lane delay models | 10,000 at N=2, 20,000 at N=4 DW=16 |
 | `tile_engine` | controller + 2 feeders + array: one start, K steps in, C out | cocotb vs NumPy, 300 back-to-back tiles after one reset | 4 sizes up to N=4 DW=16, 23,713 checks, 0 mismatches |
+| `fifo` | operand buffer, any depth | cocotb vs a Python deque; formal proof that every word leaves intact and in order | 112,703 checks at 3 depths, 0 mismatches; proven at the same 3 depths |
+| `tensor_mac_top` | ready/valid streams around the engine: one step per beat in, one row of C per beat out | cocotb vs NumPy, random backpressure on both sides, stopped receiver, resets mid-tile, full-scale results | 6 sizes, 226,929 checks, 0 mismatches; 50% utilization at N=4 K=8, the best this schedule allows |
 
-**Do the tests have teeth?** Nine deliberately broken designs were each caught: three broken MACs (swapped
-clear/enable priority, `signed` removed, accumulate feedback deleted), three broken controllers, two broken feeders,
-and a one-bit-narrower accumulator, which makes the formal proof fail with the exact worst-case trace: eight
-back-to-back (-128) x (-128) products. Full list in [docs/verification.md](docs/verification.md).
+**Do the tests have teeth?** 27 deliberately broken designs were each caught: 18 in the stream top level and its
+FIFO, three broken MACs (swapped clear/enable priority, `signed` removed, accumulate feedback deleted), three broken
+controllers, two broken feeders, and a one-bit-narrower accumulator, which makes the formal proof fail with the exact
+worst-case trace: eight back-to-back (-128) x (-128) products. Full list in [docs/verification.md](docs/verification.md).
 
 ## One tile in the waveform
 
@@ -85,7 +87,7 @@ plus Python 3 with the pinned packages.
 ```bash
 git clone https://github.com/JaiminKadiwal/tensor-mac.git && cd tensor-mac
 pip install -r requirements.txt
-make            # lint + SV testbench + 13 cocotb runs + formal proof
+make            # lint + SV testbench + 22 cocotb runs + formal proofs of the MAC and FIFO
 ```
 
 Single steps: `make lint`, `make sim`, `make cocotb`, `make formal`, `make clean`.
@@ -98,10 +100,12 @@ rtl/      files.f                           compile order (packages first), used
   pkg/    tmac_pkg.sv                       width formulas and the controller state type
   core/   mac.sv  pe.sv  systolic_array.sv  the compute grid
   ctrl/   ctrl.sv  skew_feeder.sv           tile FSM and operand skew
+  common/ fifo.sv                           ready/valid FIFO
   top/    tile_engine.sv                    ctrl + feeders + array
+          tensor_mac_top.sv                 ready/valid streams around tile_engine
 tb/       mac_tb.sv                         SystemVerilog self-checking testbench
 dv/       test_*.py  sim.py  tmac_model.py  cocotb regressions, runner, shared model helpers
-formal/   mac.sby                           SymbiYosys proof job
+formal/   mac.sby  fifo.sby                 SymbiYosys proof jobs
 docs/     spec, arch, interfaces, tile_control, verification, decisions, status
 ```
 
@@ -109,7 +113,7 @@ docs/     spec, arch, interfaces, tile_control, verification, decisions, status
 
 - [x] MAC, processing element, N x N array, each verified (above)
 - [x] Control FSM and operand feeders, integrated as `tile_engine` and verified at 4 sizes
-- [ ] Top level with ready/valid streams, random backpressure, measured utilization
+- [x] Top level with ready/valid streams, verified under random backpressure at 6 sizes, utilization measured
 - [ ] FPGA implementation on Artix-7 (xc7a35t) in Vivado: LUT, DSP, Fmax and timing report
 - [ ] UVM environment for the MAC; formal checks on the controller
 - [ ] Weight-stationary variant, measured against output-stationary on the same tests

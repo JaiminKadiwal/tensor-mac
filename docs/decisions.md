@@ -73,3 +73,38 @@ the MAC declares its inputs signed.
 
 `rtl/files.f` holds the compile order (package first) for lint, Icarus, cocotb and the formal job.
 A glob of `rtl/*.sv` is alphabetical and would compile `tmac_pkg.sv` after the modules that import it.
+
+## 012: Buffer all K input steps before a tile starts
+
+`tile_engine` takes one step on each of K consecutive `load_o` cycles and cannot wait for a late one.
+The stream top level stores the steps in a FIFO and starts a tile only when all K are inside.
+Alternative: a stall that freezes the controller, feeders and array together. That needs no storage and
+starts on the first step, but it changes the verified controller and lets the source's valid drive every
+PE enable in the same cycle. Cost of the buffer: K x 2 x N x DW bits (512 at N = 4, K = 8, DW = 8) and
+the wait for the last step before a tile starts. Lane 0 goes from the FIFO read straight into the first
+PE's multiplier with no register between; the FPGA timing report will show whether that path limits Fmax.
+
+## 013: Copy the result to an output register
+
+At DONE the stream top level copies `c_o` into an output register, and the next tile can run while that
+register is sent. If the register is still full at DONE, the result stays in the array and the next start
+waits until the copy is made, so a stopped receiver loses nothing. Alternative: send straight from the
+array and start the next tile only when the last row is taken. That needs no storage, but at N = 4, K = 8
+with one row per cycle a tile takes 18 cycles instead of 16. Cost of the copy: N x N x ACC_W flip-flops
+(304 at that size) and a register-full flag.
+
+## 014: One step per input beat, one row per output beat
+
+An input beat is one operand step k: column k of A in the low half, row k of B in the high half
+(2 x N x DW bits), k = 0 first. An output beat is one row of C (N x ACC_W bits), row 0 first, with a last
+flag on row N-1. The array then sets the pace: a tile takes 2(N-1) + K + 2 cycles, always more than the N
+output beats. Alternative: one number per beat. The ports would be narrow, but at N = 4, K = 8 the 64
+input beats would make a tile take 64 cycles instead of 16. Cost: the buses are too wide for the Cmod A7
+pins, so the FPGA build needs a wrapper that supplies data on the chip.
+
+## 015: Utilization is measured in the testbench
+
+Each PE does K real multiplies per tile, so the best case is K / (2(N-1) + K + 2): 50% at N = 4, K = 8 and
+80% at K = 32. The test measures it from the ports as accepted input beats over total cycles, since one
+beat is one useful step. Alternative: counters in the RTL, which cost 64 flip-flops, extra ports and more
+to verify. An FPGA wrapper can count the same beats on the board.

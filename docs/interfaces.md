@@ -4,7 +4,8 @@ Every block's ports, widths, and what each signal means in time.
 
 ## Conventions
 
-- One clock, `clk_i`. Synchronous, active-high reset `rst_i` that zeroes every register.
+- One clock, `clk_i`. Synchronous, active-high reset `rst_i` that zeroes every register
+  except FIFO storage, which is read only after it is written.
   Both are on every block and left out of the tables below.
 - **Pulse**: high for exactly one cycle. **Level**: held until changed.
 - **Lane buses are packed**: `logic [N-1:0][W-1:0] bus`, lane `i` = `bus[i]` = bits `i*W` to
@@ -85,3 +86,58 @@ All outputs except `clear_o` depend only on the state (Moore). Cycle table in
 
 `load_o` is a Moore output, valid shortly after the clock edge, so a source can read it and drive
 the operands in the same cycle.
+
+## fifo
+
+Parameters `WIDTH`, `DEPTH` (any depth >= 1).
+
+| Port | Dir | Width | Meaning |
+|---|---|---|---|
+| `in_valid_i`, `in_ready_o`, `in_data_i` | in, out, in | 1, 1, WIDTH | push side; ready = fewer than DEPTH words stored |
+| `out_valid_o`, `out_ready_i`, `out_data_o` | out, in, out | 1, 1, WIDTH | pop side; the oldest word is visible while valid |
+
+A full FIFO refuses a push even if it is popped in the same cycle, so `in_ready_o` depends only on
+registers.
+
+## tensor_mac_top
+
+A beat is one transfer: a clock edge with `valid` and `ready` both high.
+
+| Port | Dir | Width | Meaning |
+|---|---|---|---|
+| `in_valid_i` | in | 1 | the source offers a step |
+| `in_ready_o` | out | 1 | the operand buffer has room |
+| `in_data_i` | in | 2 x N x DW | step k, k = 0 first: low half = column k of A, high half = row k of B, lane 0 lowest |
+| `out_valid_o` | out | 1 | a row of C is offered |
+| `out_ready_i` | in | 1 | the receiver takes the row |
+| `out_data_o` | out | N lanes x ACC_W | `out_data_o[j]` = C[row][j], row 0 first |
+| `out_last_o` | out | 1 | with `out_valid_o`: this is row N-1 |
+
+Rules:
+
+1. A tile starts when the buffer is full (exactly K steps), the engine is idle and no finished result is
+   waiting in the array. The buffer can't run empty during a tile.
+2. The result is copied to the output register in the DONE cycle if that register is empty or its last row
+   is taken in that cycle. Otherwise it stays in the array and is copied when the last row leaves.
+3. While `out_valid_o` is high and `out_ready_i` is low, the row and `out_last_o` don't change.
+4. `in_ready_o` and `out_valid_o` depend only on registers, never on `in_valid_i` or `out_ready_i`.
+5. Reset drops everything, including a partly loaded tile. The source must not count a beat offered while
+   `rst_i` is high as accepted.
+
+With the receiver stopped, three tiles fit (output register, array, buffer), then `in_ready_o` goes low.
+
+Timing at N = 2, K = 3 with both sides always on. `k0'` is the first step of the second tile:
+
+```
+cycle        0    1    2    3    4    5    6    7    8     9    10   11
+in beat      k0   k1   k2   -    -    k0'  k1'  k2'  -     -    -    -
+buffer full  0    0    0    1    1    0    0    0    1     1    1    1
+start        0    0    0    1    0    0    0    0    0     0    1    0
+ctrl state   IDLE IDLE IDLE IDLE FEED FEED FEED FEED DRAIN DONE IDLE FEED
+load         0    0    0    0    1    1    1    0    0     0    0    1
+out beat     -    -    -    -    -    -    -    -    -     -    row0 row1
+out_last_o                                                      0    1
+```
+
+First row: `K + 2(N-1) + K + 2` cycles after the first beat (10 here). After that, one tile every
+`2(N-1) + K + 2` cycles (7 here).

@@ -1,15 +1,19 @@
 # tensor-mac: `make` runs everything. Targets: lint sim cocotb formal clean
 RTL    := $(shell grep -v -e "^\s*\#" -e "^\s*$$" rtl/files.f)
-TOPS   := mac pe systolic_array ctrl skew_feeder tile_engine
+TOPS   := mac pe systolic_array ctrl skew_feeder tile_engine fifo tensor_mac_top
 PYTHON ?= python3
 
 # cocotb runs as top[:PARAMS]. Each block runs at its defaults, then at the sizes that matter:
 # N=1 (no drain, no delay lines), N=3 (odd size), and N=4 DW=16 K=4 (the fpga-gpu transform unit).
+# K=1 is the shortest tile (one-deep buffer); N=4 K=8 is the size quoted in the docs.
 COCOTB_RUNS := mac pe \
                systolic_array systolic_array:N=3,K=4 \
                ctrl ctrl:N=1,K=3 ctrl:N=3,K=4 \
                skew_feeder skew_feeder:N=4,DW=16 \
-               tile_engine tile_engine:N=1,K=3 tile_engine:N=3,K=4 tile_engine:N=4,DW=16,K=4
+               tile_engine tile_engine:N=1,K=3 tile_engine:N=3,K=4 tile_engine:N=4,DW=16,K=4 \
+               fifo fifo:DEPTH=1 fifo:DEPTH=8 \
+               tensor_mac_top tensor_mac_top:N=1,K=3 tensor_mac_top:N=2,K=1 tensor_mac_top:N=3,K=4 \
+               tensor_mac_top:N=4,K=8 tensor_mac_top:N=4,DW=16,K=4
 
 .PHONY: all lint sim cocotb formal clean
 all: lint sim cocotb formal
@@ -31,7 +35,7 @@ cocotb:
 	done
 
 formal:
-	cd formal && sby -f -d out/mac mac.sby
+	cd formal && sby -f -d out/mac mac.sby && sby -f --prefix out/fifo fifo.sby
 
 clean:
 	rm -rf sim dv/sim_build dv/__pycache__ dv/results.xml formal/out
