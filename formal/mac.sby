@@ -10,8 +10,9 @@ smtbmc z3
 
 [script]
 read -define FORMAL=1
-read -sv mac.sv
+read -sv tmac_pkg.sv mac.sv
 prep -top mac
 
 [files]
-../rtl/mac.sv
+../rtl/pkg/tmac_pkg.sv
+../rtl/core/mac.sv

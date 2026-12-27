@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/JaiminKadiwal/tensor-mac/actions/workflows/ci.yml/badge.svg)](https://github.com/JaiminKadiwal/tensor-mac/actions/workflows/ci.yml)
 
-A parameterized **INT8 systolic-array matrix-multiply accelerator** in SystemVerilog, verified three ways:
+A parameterized **signed-integer systolic-array matrix-multiply engine** in SystemVerilog, verified three ways:
 constrained-random cocotb regression against NumPy, an unbounded formal proof with SymbiYosys, and mutation
 testing to show the tests catch real bugs. Open-source tools only; one `make` reproduces every result below.
 
@@ -14,11 +14,15 @@ testing to show the tests catch real bugs. Open-source tools only; one `make` re
 | | | cocotb, constrained random vs an independent Python model | 10,000 checks, 0 mismatches |
 | | | formal (SymbiYosys + z3): accumulator can never overflow | proven for all time (k-induction) |
 | `pe` | output-stationary processing element: one MAC + registered A and B relay | cocotb vs a two-chain reference model | 10,000 checks, 0 mismatches |
-| `systolic_array` | N x N grid of PEs, A flows east, B flows south | cocotb vs NumPy `A @ B`, 500 random INT8 tiles | 2,000 checks at N=2, 4,500 at N=3, 0 mismatches |
+| `systolic_array` | N x N grid of PEs, A flows east, B flows south | cocotb vs NumPy `A @ B`, 500 random tiles | 2,000 checks at N=2, 4,500 at N=3, 0 mismatches |
+| `ctrl` | tile FSM: IDLE, FEED, DRAIN, DONE | cocotb vs a cycle-contract model, random starts and resets | 25,000 checks at each of 3 sizes |
+| `skew_feeder` | lane i delayed i cycles, zero padding | cocotb vs per-lane delay models | 10,000 at N=2, 20,000 at N=4 DW=16 |
+| `tile_engine` | controller + 2 feeders + array: one start, K steps in, C out | cocotb vs NumPy, 300 back-to-back tiles after one reset | 4 sizes up to N=4 DW=16, 23,713 checks, 0 mismatches |
 
-**Do the tests have teeth?** Three deliberately broken MACs (swapped clear/enable priority, `signed` removed,
-accumulate feedback deleted) were each caught by the regression. Narrowing the accumulator by one bit makes the
-formal proof fail with the exact worst-case trace: eight back-to-back (-128) x (-128) products.
+**Do the tests have teeth?** Nine deliberately broken designs were each caught: three broken MACs (swapped
+clear/enable priority, `signed` removed, accumulate feedback deleted), three broken controllers, two broken feeders,
+and a one-bit-narrower accumulator, which makes the formal proof fail with the exact worst-case trace: eight
+back-to-back (-128) x (-128) products. Full list in [docs/verification.md](docs/verification.md).
 
 ## One tile in the waveform
 
@@ -30,14 +34,16 @@ cycle 8; the far corner PE(1,1) finishes last, at cycle 2(N-1)+K = 10.
 ## Design
 
 ```
-            B columns (skewed, one per column)
-                 |          |
-                 v          v
- A rows   --> [PE 0,0] --> [PE 0,1] -->
- (skewed)        |          |
-          --> [PE 1,0] --> [PE 1,1] -->
-                 |          |
-                 v          v
+   start_i      A columns          B rows
+      |             |                  |
+   [ctrl] ----> [skew_feeder]     [skew_feeder]      lane i delayed i cycles, zero padded
+      |             | (skewed)         | (skewed)
+      |             v                  v
+      |   A --> [PE 0,0] --> [PE 0,1] -->
+      +-->           |          |
+          A --> [PE 1,0] --> [PE 1,1] -->
+                     |          |
+                     v          v
  each PE: acc <= acc + a*b, then passes a east and b south one cycle later
 ```
 
@@ -49,8 +55,11 @@ cycle 8; the far corner PE(1,1) finishes last, at cycle 2(N-1)+K = 10.
 - **Latency:** PE(i,j) starts at cycle i+j; the tile is done at 2(N-1)+K (wavefront fill plus accumulation depth).
 - **No ready/valid inside the array:** it is statically scheduled on one global enable, so no cell can stall on its
   own. Flow control belongs at the array edge.
+- **Tiles back to back, no reset:** the feeders pad zeros through the drain, so every register that feeds a PE is 0
+  when the tile finishes. The result holds in `c_o` until the next start.
 
-Full spec with the port table and the control FSM cycle contract: [`docs/SPEC.md`](docs/SPEC.md).
+Design docs: [requirements](docs/spec.md), [architecture](docs/arch.md), [interfaces](docs/interfaces.md),
+[tile control](docs/tile_control.md), [verification](docs/verification.md), [decisions](docs/decisions.md).
 
 ## Bugs found along the way
 
@@ -61,6 +70,12 @@ Full spec with the port table and the control FSM cycle contract: [`docs/SPEC.md
 - **True but not inductive.** "Shadow accumulator equals the real one" passed the base case but failed induction on an
   unreachable state. Adding a magnitude-vs-depth invariant made the proof close.
 - **`-2**14` is `(-2)**14`.** Unary minus binds tighter than `**`, which turned the formal lower bound positive.
+- **A result that vanished one cycle after DONE.** The first controller cleared the accumulators for all of IDLE.
+  Clearing only on the accepted start keeps the result and still never collides with an accumulate.
+- **Ports that compiled but never connected.** Icarus accepted unpacked-array ports between two modules and left them
+  X. The array had passed alone because cocotb drove its ports directly. Lane buses are packed now.
+- **An FSM that only broke at N=1.** With one PE there is no drain cycle; the controller visited DRAIN anyway and
+  missed its exit. The controller test runs at N=1 now.
 
 ## Quick start
 
@@ -70,7 +85,7 @@ plus Python 3 with the pinned packages.
 ```bash
 git clone https://github.com/JaiminKadiwal/tensor-mac.git && cd tensor-mac
 pip install -r requirements.txt
-make            # lint + SV testbench + 3 cocotb regressions + formal proof
+make            # lint + SV testbench + 13 cocotb runs + formal proof
 ```
 
 Single steps: `make lint`, `make sim`, `make cocotb`, `make formal`, `make clean`.
@@ -79,17 +94,21 @@ Tested on Ubuntu with Icarus 12.0, Verilator 5.032, Yosys 0.52, SymbiYosys 0.66,
 ## Layout
 
 ```
-rtl/      mac.sv  pe.sv  systolic_array.sv
+rtl/      files.f                           compile order (packages first), used by make, cocotb, formal
+  pkg/    tmac_pkg.sv                       width formulas and the controller state type
+  core/   mac.sv  pe.sv  systolic_array.sv  the compute grid
+  ctrl/   ctrl.sv  skew_feeder.sv           tile FSM and operand skew
+  top/    tile_engine.sv                    ctrl + feeders + array
 tb/       mac_tb.sv                         SystemVerilog self-checking testbench
-dv/       test_*.py  sim.py                 cocotb regressions and runner
+dv/       test_*.py  sim.py  tmac_model.py  cocotb regressions, runner, shared model helpers
 formal/   mac.sby                           SymbiYosys proof job
-docs/     SPEC.md  waveform_tile.png
+docs/     spec, arch, interfaces, tile_control, verification, decisions, status
 ```
 
 ## Roadmap
 
 - [x] MAC, processing element, N x N array, each verified (above)
-- [ ] Control FSM and operand feeders (cycle contract written in the spec)
+- [x] Control FSM and operand feeders, integrated as `tile_engine` and verified at 4 sizes
 - [ ] Top level with ready/valid streams, random backpressure, measured utilization
 - [ ] FPGA implementation on Artix-7 (xc7a35t) in Vivado: LUT, DSP, Fmax and timing report
 - [ ] UVM environment for the MAC; formal checks on the controller

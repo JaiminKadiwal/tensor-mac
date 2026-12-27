@@ -1,5 +1,6 @@
 import random
 import math
+from tmac_model import acc_w
 import cocotb 
 from cocotb.clock import Clock 
 from cocotb.triggers import RisingEdge, Timer 
@@ -7,7 +8,7 @@ from cocotb.triggers import RisingEdge, Timer
 DW = 8
 K = 8
 N_CYCLES = 10000
-ACC_W = 2*DW + math.ceil(math.log2(K))
+ACC_W = acc_w(DW, K)
 
 @cocotb.test()
 async def mac_scoreboard(dut):

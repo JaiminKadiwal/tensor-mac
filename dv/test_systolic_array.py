@@ -1,15 +1,16 @@
 import random
 import math
 import numpy as np
+from tmac_model import acc_w, pack, params, unpack
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer
 
-# --- parameters: must match the DUT elaboration in dv/sim.py ---
-N  = 2
-DW = 8
-K  = 8
-ACC_W = 2*DW + (1 if K <= 1 else math.ceil(math.log2(K)))
+# --- parameters: the same PARAMS that dv/sim.py passes to the RTL ---
+P  = params()
+N, DW, K = P["N"], P["DW"], P["K"]
+ACC_W = acc_w(DW, K)
+LO, HI = -(1 << (DW - 1)), 1 << (DW - 1)
 N_CYCLES = 500
 TOTAL = K + N - 1
 LATENCY = 2*(N-1) + K
@@ -29,8 +30,8 @@ async def array_matmul(dut):
             
         # reset (sync, active-high) ...
         dut.rst_i.value = 1
-        dut.a_i.value = [0]*N
-        dut.b_i.value = [0]*N
+        dut.a_i.value = 0
+        dut.b_i.value = 0
 
         await RisingEdge(dut.clk_i)
         await RisingEdge(dut.clk_i)
@@ -39,29 +40,34 @@ async def array_matmul(dut):
         dut.clear_i.value = 0
         await RisingEdge(dut.clk_i)    
 
-        A = np.random.randint(-128, 128, size=(N, K))
-        B = np.random.randint(-128, 128, size=(K, N))
+        A = np.random.randint(LO, HI, size=(N, K), dtype=np.int64)
+        B = np.random.randint(LO, HI, size=(K, N), dtype=np.int64)
         C = A @ B
 
         for cyc in range(LATENCY):
+            a_lanes, b_lanes = [], []
             for r in range(N):
                 temp = cyc -r
                 if temp < 0 or temp >= K:
-                    dut.a_i[r].value = 0
+                    a_lanes.append(0)
                 else :
-                    dut.a_i[r].value = int(A[r, temp])   
+                    a_lanes.append(int(A[r, temp]))
             for c in range(N):
                 temp = cyc - c
                 if temp < 0 or temp >= K:
-                    dut.b_i[c].value = 0
+                    b_lanes.append(0)
                 else:
-                    dut.b_i[c].value = int(B[temp, c])
+                    b_lanes.append(int(B[temp, c]))
+            # set every lane first, then one clock edge per cycle
+            dut.a_i.value = pack(a_lanes, DW)
+            dut.b_i.value = pack(b_lanes, DW)
             await RisingEdge(dut.clk_i)
             #Let the value settle before reading
         await Timer(1,unit="ns")
+        c_flat = unpack(dut.c_o.value, N*N, ACC_W)   # c_o[r][c] is lane r*N + c
         for r in range(N):
             for c in range(N):
-                got = int(dut.c_o[r*N + c].value.to_signed())   
+                got = c_flat[r*N + c]   
                 exp = int(C[r][c])                           
                 assert got == exp, f"C[{r}][{c}] : got {got} : exp {exp}"
                 check += 1                                              

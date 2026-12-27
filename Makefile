@@ -1,7 +1,15 @@
 # tensor-mac: `make` runs everything. Targets: lint sim cocotb formal clean
-RTL    := $(wildcard rtl/*.sv)
-TOPS   := mac pe systolic_array
+RTL    := $(shell grep -v -e "^\s*\#" -e "^\s*$$" rtl/files.f)
+TOPS   := mac pe systolic_array ctrl skew_feeder tile_engine
 PYTHON ?= python3
+
+# cocotb runs as top[:PARAMS]. Each block runs at its defaults, then at the sizes that matter:
+# N=1 (no drain, no delay lines), N=3 (odd size), and N=4 DW=16 K=4 (the fpga-gpu transform unit).
+COCOTB_RUNS := mac pe \
+               systolic_array systolic_array:N=3,K=4 \
+               ctrl ctrl:N=1,K=3 ctrl:N=3,K=4 \
+               skew_feeder skew_feeder:N=4,DW=16 \
+               tile_engine tile_engine:N=1,K=3 tile_engine:N=3,K=4 tile_engine:N=4,DW=16,K=4
 
 .PHONY: all lint sim cocotb formal clean
 all: lint sim cocotb formal
@@ -16,7 +24,11 @@ sim:
 	vvp -n sim/mac.vvp
 
 cocotb:
-	@for t in $(TOPS); do (cd dv && MODULE=test_$$t TOPLEVEL=$$t $(PYTHON) sim.py) || exit 1; done
+	@for run in $(COCOTB_RUNS); do \
+	    top=$${run%%:*}; params=$$( [ "$$run" = "$$top" ] || echo "$${run#*:}" ); \
+	    echo "=== cocotb $$top $$params"; \
+	    (cd dv && MODULE=test_$$top TOPLEVEL=$$top PARAMS=$$params $(PYTHON) sim.py) || exit 1; \
+	done
 
 formal:
 	cd formal && sby -f -d out/mac mac.sby

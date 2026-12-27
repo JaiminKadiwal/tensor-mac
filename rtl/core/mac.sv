@@ -2,7 +2,7 @@
 module mac #(
     parameter int DW = 8,
     parameter int K = 8,
-    localparam int ACC_W = 2*DW + ((K<=1)?1:($clog2(K)))
+    localparam int ACC_W = tmac_pkg::acc_w(DW, K)
 ) (
     input logic clk_i, 
     input logic rst_i,

@@ -3,15 +3,17 @@ module systolic_array #(
     parameter  int N  = 2,
     parameter  int DW = 8,
     parameter  int K  = 8,
-    localparam int ACC_W = 2*DW + ((K<=1)?1:($clog2(K)))
+    localparam int ACC_W = tmac_pkg::acc_w(DW, K)
 ) (
     input  logic clk_i,
     input  logic rst_i,
     input  logic en_i,
     input  logic clear_i,
-    input  logic signed [DW-1:0]    a_i [0:N-1],            // west edge: one A per row
-    input  logic signed [DW-1:0]    b_i [0:N-1],            // north edge: one B per column
-    output logic signed [ACC_W-1:0] c_o [0:N-1][0:N-1]      // each PE's accumulator
+    // Lane buses are packed ([lane][bits]): Icarus drops unpacked-array port connections
+    // between modules without an error. Lanes are raw bits here; the MAC treats them as signed.
+    input  logic [N-1:0][DW-1:0]           a_i,   // west edge: a_i[r] enters row r
+    input  logic [N-1:0][DW-1:0]           b_i,   // north edge: b_i[c] enters column c
+    output logic [N-1:0][N-1:0][ACC_W-1:0] c_o    // c_o[r][c] = PE(r,c)'s accumulator
 );
 
     logic signed [DW-1:0] a_h [0:N-1][0:N];
