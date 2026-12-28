@@ -6,7 +6,7 @@ class mac_item extends uvm_sequence_item;
     logic signed [ACC_W-1:0] acc;       // monitor only
     bit                      unknown;   // monitor only: an input pin was X or Z
 
-    // Half the clocks do plain work; clears are rare enough for sums to reach K products.
+    // About 70% of clocks do plain work; clears are rare enough for sums to reach K products.
     constraint c_control {
         rst   dist {1 := 1,  0 := 99};
         clear dist {1 := 5,  0 := 95};

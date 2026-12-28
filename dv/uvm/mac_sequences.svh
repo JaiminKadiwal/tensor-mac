@@ -47,7 +47,11 @@ class mac_random_seq extends mac_base_seq;
             if (!req.randomize()) `uvm_fatal("SEQ", "randomize failed")
             // Not a constraint: tied to the controls inside randomize(), xsim dropped the dist weights
             // and made nearly every clock a reset.
-            if (depth >= K && req.accepted() && req.a != 0) req.b = 0;
+            // At K products, mostly clear and start a new sum; sometimes keep going with a zero product.
+            if (depth >= K && req.accepted() && req.a != 0 && req.b != 0) begin
+                if ($urandom_range(3) != 0) req.clear = 1;
+                else                        req.b     = 0;
+            end
             finish_item(req);
             if (req.rst || req.clear)                            depth = 0;
             else if (req.accepted() && req.a != 0 && req.b != 0) depth++;

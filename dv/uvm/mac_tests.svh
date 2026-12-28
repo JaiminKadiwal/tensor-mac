@@ -20,7 +20,7 @@ virtual class mac_base_test extends uvm_test;
         mac_base_seq seq = make_seq();
         phase.raise_objection(this);
         seq.start(env.agent.sequencer);
-        #30ns;                                  // let the monitor sample the last item
+        #35ns;                                  // off the clock edge; let the monitor sample the last item
         phase.drop_objection(this);
     endtask
 endclass

@@ -94,7 +94,7 @@ test > env > agent:  sequence -> sequencer -> driver -> mac_if -> MAC
 
 | Test | Seeds | Checks per run | Bins hit per run |
 |---|---|---|---|
-| `mac_corner_test`: every operand pair class, pauses, all control mixes, clear and reset at each depth, both extreme sums | fixed list | 349 | 57 of 57 |
+| `mac_corner_test`: every operand pair class, pauses, all control mixes, clear and reset after 0, 1, 4 and 8 products, both extreme sums | fixed list | 349 | 57 of 57 |
 | `mac_random_test`: 20,000 weighted random clocks | 1 to 5 | 20,007 | 53 to 55 of 57 |
 
 | Coverage group | Bins |
@@ -109,10 +109,12 @@ No random seed reached either extreme sum, which needs eight extreme operand pai
 only from the corner test. The other bins a random seed misses all need reset and clear on the same clock, which is
 rare at the random test's weights.
 
-xsim can exit 0 after a `UVM_ERROR`, so `run.py` reads each log. A run fails on a compile error, any `UVM_ERROR` or
-`UVM_FATAL`, a missing report, 0 checks, the wrong test, or two runs with the same inputs. `make uvm` also
-fails if any bin is never hit. The first five and the unhit bin were each provoked on purpose and returned a failure. xsim's own bin report needs a paid Vivado licence, so the bench
-prints a count per bin, and the run fails if those counts disagree with the covergroups.
+xsim can exit 0 after a `UVM_ERROR`, so `run.py` reads each log. A run fails on a compile error, any `UVM_ERROR`
+or `UVM_FATAL`, a missing report, 0 checks, the wrong test, or two runs with the same inputs. `make uvm` also
+fails if no run hits a bin, or if one random seed misses anything beyond the bins named above. The first five
+and those two coverage failures were each provoked on purpose and returned a failure. xsim's own bin report
+needs a paid Vivado licence, so the bench prints a count per bin, and the run fails if those counts disagree
+with the covergroups.
 
 ## FPGA build
 

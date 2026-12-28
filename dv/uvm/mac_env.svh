@@ -23,7 +23,7 @@ class mac_env extends uvm_env;
     endfunction
 
     // A pass must mean every driven clock was compared. One more than driven: the first item only starts the
-    // checks, and the 30 ns tail of the test adds two samples of the idle last item.
+    // checks, and the 35 ns tail of the test adds two samples of the idle last item.
     function void check_phase(uvm_phase phase);
         if (scoreboard.checks == 0)
             `uvm_error("NO_CHECKS", "the scoreboard compared nothing")

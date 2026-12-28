@@ -18,5 +18,6 @@
 ## Open
 
 - M15 design walkthrough of `tensor_mac_top`: parked 2026-12-27, to do before the project is called finished.
+- Design walkthrough of the MAC's UVM bench: parked 2026-12-28, to do together with the M15 one.
 - Board run: needs a wrapper that makes the clock from the 12 MHz input, feeds tiles from on-chip memory and checks
   the results. Not designed yet.

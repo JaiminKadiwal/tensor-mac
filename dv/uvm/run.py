@@ -15,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BENCH = ["dv/uvm/mac_if.sv", "dv/uvm/mac_uvm_pkg.sv", "dv/uvm/mac_uvm_top.sv"]
 SNAPSHOT = "mac_uvm"
+# Bins a random seed may miss: the extreme sums are the corner test's job, and reset with clear is rare.
+RANDOM_MAY_MISS = ("extremes.", "control.rst1_clear1")
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3, 4, 5], help="random test seeds")
@@ -112,6 +114,10 @@ def main():
         if stimulus and stimulus in seen:
             problems.append(f"same inputs as {seen[stimulus]}")
         seen[stimulus] = f"{test} seed {seed}"
+        # The corner test hits every bin alone, so a collapsed random test has to fail on its own.
+        gaps = [name for name, n in bins.items() if n == 0 and not name.startswith(RANDOM_MAY_MISS)]
+        if test == "mac_random_test" and gaps:
+            problems.append(f"random test missed {len(gaps)} bins: {' '.join(gaps[:3])}")
         failed += bool(problems)
         total += checks
         for name, n in bins.items():
