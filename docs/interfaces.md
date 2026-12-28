@@ -13,18 +13,19 @@ Every block's ports, widths, and what each signal means in time.
   decision 010 for why ports are not unpacked arrays.
 - `c_o[r][c]` is `[N-1:0][N-1:0][ACC_W-1:0]`: element (r, c) is flat lane `r*N + c`.
 - Sizes: `N` (array is N x N), `DW` (operand bits), `K` (products per output). Derived with
-  `tmac_pkg`: `ACC_W = acc_w(DW, K)`, `LATENCY = tile_latency(N, K) = 2(N-1) + K`.
+  `tmac_pkg`: `ACC_W = acc_w(DW, K)`, `LATENCY = tile_latency(N, K) = 2(N-1) + K + 1`.
 
 ## mac
 
 | Port | Dir | Width | Meaning |
 |---|---|---|---|
 | `a_i`, `b_i` | in | DW, signed | operands, sampled on the edge |
-| `clear_i` | in | 1 | level: next edge writes 0. Beats `en_i` |
-| `en_i` | in | 1 | level: next edge writes `acc + a*b` |
+| `clear_i` | in | 1 | level: next edge zeroes the accumulator and the product in flight. Beats `en_i` |
+| `en_i` | in | 1 | level: next edge stores `a*b` and adds the previous product to `acc` |
 | `acc_o` | out | ACC_W, signed | registered accumulator |
 
-Priority on each edge: `rst_i`, then `clear_i`, then `en_i`, else hold.
+Priority on each edge: `rst_i`, then `clear_i`, then `en_i`, else hold. A product shows in `acc_o` after the
+second enabled edge, so K products need K + 1 enabled cycles.
 
 ## pe
 
@@ -35,7 +36,7 @@ Priority on each edge: `rst_i`, then `clear_i`, then `en_i`, else hold.
 | `a_o` | out | DW | `a_i` one cycle later (east neighbour), updates only when `en_i` |
 | `b_o` | out | DW | `b_i` one cycle later (south neighbour), updates only when `en_i` |
 
-`clear_i` clears only the accumulator, not the relays.
+`clear_i` clears only the MAC, not the relays.
 
 ## systolic_array
 
@@ -54,23 +55,23 @@ No handshake inside. The caller must present the skewed wavefront (that's `skew_
 | Port | Dir | Width | Meaning |
 |---|---|---|---|
 | `start_i` | in | 1 | taken only when `busy_o` = 0; ignored otherwise |
-| `clear_o` | out | 1 | pulse on the cycle start is taken (`en_o` is 0 then) |
+| `clear_o` | out | 1 | pulse on the cycle start is taken (`en_o` is 0 then, `load_o` is 1) |
 | `en_o` | out | 1 | level: high for the LATENCY cycles of FEED + DRAIN |
-| `load_o` | out | 1 | level: high for the first K FEED cycles; the source presents step k on the k-th one |
+| `load_o` | out | 1 | level: high for K cycles, the start cycle and the first K-1 FEED cycles; the source presents step 0 with the accepted start |
 | `done_o` | out | 1 | pulse: `LATENCY + 1` cycles after the start cycle; `c_o` is the finished tile |
 | `busy_o` | out | 1 | level: FEED, DRAIN or DONE |
 
-All outputs except `clear_o` depend only on the state (Moore). Cycle table in
+`clear_o` and `load_o` react to `start_i` in the same cycle; the others depend only on the state (Moore). Cycle table in
 [tile_control.md](tile_control.md).
 
 ## skew_feeder
 
 | Port | Dir | Width | Meaning |
 |---|---|---|---|
-| `en_i` | in | 1 | shift the delay lines (same enable as the array) |
+| `en_i` | in | 1 | shift the delay lines (`en_o` or `load_o`: one cycle ahead of the array) |
 | `load_i` | in | 1 | `data_i` is a real step this cycle; when 0 every lane takes 0 |
 | `data_i` | in | N lanes x DW | one unskewed step: lane i = element (i, k) |
-| `data_o` | out | N lanes x DW | lane i = lane i's input from i enabled cycles ago; lane 0 has no delay |
+| `data_o` | out | N lanes x DW | lane i = lane i's input from 1 + i enabled cycles ago |
 
 ## tile_engine
 
@@ -78,14 +79,14 @@ All outputs except `clear_o` depend only on the state (Moore). Cycle table in
 |---|---|---|---|
 | `start_i` | in | 1 | run one tile (see `ctrl`) |
 | `busy_o` | out | 1 | a tile is in flight |
-| `load_o` | out | 1 | present step k now: k = 0 on the first `load_o` cycle, then 1, 2, ... K-1 |
+| `load_o` | out | 1 | present step k now: k = 0 in the accepted start cycle, then 1, 2, ... K-1 |
 | `a_col_i` | in | N lanes x DW | `a_col_i[i]` = A[i][k] (column k of A) |
 | `b_row_i` | in | N lanes x DW | `b_row_i[j]` = B[k][j] (row k of B) |
 | `done_o` | out | 1 | pulse: `c_o` = A x B |
 | `c_o` | out | N x N x ACC_W | `c_o[i][j]` = C[i][j], held until the next accepted start |
 
-`load_o` is a Moore output, valid shortly after the clock edge, so a source can read it and drive
-the operands in the same cycle.
+`load_o` rises in the same cycle as an accepted `start_i`, so whoever raises `start_i` must have step 0 ready
+with it.
 
 ## fifo
 
@@ -126,18 +127,18 @@ Rules:
 
 With the receiver stopped, three tiles fit (output register, array, buffer), then `in_ready_o` goes low.
 
-Timing at N = 2, K = 3 with both sides always on. `k0'` is the first step of the second tile:
+Timing at N = 2, K = 3 with both sides always on. `k0'` is the first step of the second tile, `k0"` of the third:
 
 ```
-cycle        0    1    2    3    4    5    6    7    8     9    10   11
-in beat      k0   k1   k2   -    -    k0'  k1'  k2'  -     -    -    -
-buffer full  0    0    0    1    1    0    0    0    1     1    1    1
-start        0    0    0    1    0    0    0    0    0     0    1    0
-ctrl state   IDLE IDLE IDLE IDLE FEED FEED FEED FEED DRAIN DONE IDLE FEED
-load         0    0    0    0    1    1    1    0    0     0    0    1
-out beat     -    -    -    -    -    -    -    -    -     -    row0 row1
-out_last_o                                                      0    1
+cycle        0    1    2    3    4    5    6    7    8     9     10   11   12
+in beat      k0   k1   k2   -    k0'  k1'  k2'  -    -     -     -    -    k0"
+buffer full  0    0    0    1    0    0    0    1    1     1     1    1    0
+start        0    0    0    1    0    0    0    0    0     0     0    1    0
+ctrl state   IDLE IDLE IDLE IDLE FEED FEED FEED FEED DRAIN DRAIN DONE IDLE FEED
+load         0    0    0    1    1    1    0    0    0     0     0    1    1
+out beat     -    -    -    -    -    -    -    -    -     -     -    row0 row1
+out_last_o                                                            0    1
 ```
 
-First row: `K + 2(N-1) + K + 2` cycles after the first beat (10 here). After that, one tile every
-`2(N-1) + K + 2` cycles (7 here).
+First row: `K + 2(N-1) + K + 3` cycles after the first beat (11 here). After that, one tile every
+`2(N-1) + K + 3` cycles (8 here).

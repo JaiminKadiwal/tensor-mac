@@ -1,5 +1,5 @@
 // ctrl.sv: tile controller. IDLE -> FEED -> DRAIN -> DONE sequences one N x N tile through the
-// feeders and the array. Moore outputs, except clear_o, which fires on the accepted start.
+// feeders and the array. Moore outputs, except clear_o and load_o, which react to the accepted start.
 module ctrl
     import tmac_pkg::*;
 #(
@@ -11,14 +11,14 @@ module ctrl
     input  logic start_i,    // begin a tile; taken only in IDLE
     output logic clear_o,    // zero the accumulators (the cycle start is taken, en_o is 0 then)
     output logic en_o,       // global array + feeder enable
-    output logic load_o,     // feeders take a real operand step this cycle (first K FEED cycles)
+    output logic load_o,     // feeders take a real operand step this cycle (K cycles, from the accepted start)
     output logic done_o,     // one cycle: c_o holds the finished tile
     output logic busy_o      // a tile is in flight (FEED, DRAIN or DONE)
 );
     localparam int LATENCY = tile_latency(N, K);   // first FEED cycle .. result settled
     localparam int CNT_W   = cnt_w(LATENCY);
     localparam int LAST_FEED  = N + K - 2;         // last operand enters the array
-    localparam int LAST_DRAIN = LATENCY - 1;       // corner PE does its last MAC
+    localparam int LAST_DRAIN = LATENCY - 1;       // corner PE adds its last product
 
     ctrl_state_t state, next_state;
     logic [CNT_W-1:0] cnt;                         // cycles since leaving IDLE; first FEED = 0
@@ -50,14 +50,14 @@ module ctrl
                 // collides with an accumulate (clear has priority over enable in mac.sv).
                 if (start_i) begin
                     clear_o    = 1'b1;
+                    load_o     = 1'b1;             // step 0 goes into the feeders' edge registers
                     next_state = CTRL_FEED;
                 end
             end
             CTRL_FEED: begin
                 en_o   = 1'b1;
-                load_o = (cnt < CNT_W'(K));
-                // N = 1 has no drain: the last operand and the last MAC are the same cycle.
-                if (cnt == CNT_W'(LAST_FEED)) next_state = (N > 1) ? CTRL_DRAIN : CTRL_DONE;
+                load_o = ((cnt + 1'b1) < CNT_W'(K));   // steps 1 .. K-1
+                if (cnt == CNT_W'(LAST_FEED)) next_state = CTRL_DRAIN;
             end
             CTRL_DRAIN: begin
                 en_o = 1'b1;

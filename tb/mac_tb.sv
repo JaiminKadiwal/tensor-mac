@@ -22,6 +22,7 @@ module mac_tb;
     int errors = 0;
     int checks = 0;
     logic signed [ACC_W-1:0] model = '0;   // independent reference accumulator
+    logic signed [2*DW-1:0]  prod  = '0;   // product in flight, added on the next enabled edge
 
     initial clk_i = 1'b0;
     always #5 clk_i = ~clk_i;
@@ -45,9 +46,13 @@ module mac_tb;
         en_i    = ten;
         @(posedge clk_i);   // DUT samples here
         #1;                 // step off the edge before reading acc_o
-        if      (trst)   model = '0;
-        else if (tclear) model = '0;
-        else if (ten)    model = model + ACC_W'(ta*tb);
+        if (trst || tclear) begin
+            model = '0;
+            prod  = '0;
+        end else if (ten) begin
+            model = model + ACC_W'(prod);
+            prod  = ta*tb;
+        end
         check(acc_o, model);
     endtask
 
@@ -74,15 +79,16 @@ module mac_tb;
         // resume accumulate
         drive(120,   -2, 1'b0, 1'b0, 1'b1);
 
-        // clear-while-enabled: clear=1 AND en=1 -> acc -> 0 (NOT the product)
+        // clear-while-enabled: clear=1 AND en=1 -> acc -> 0, and the product in flight is dropped
         drive(120,   -2, 1'b0, 1'b1, 1'b1);
 
         // accumulate-over-K random signed operands
         for (int i = 0; i < K; i++)
             drive(rand_op(), rand_op(), 1'b0, 1'b0, 1'b1);
+        drive(0, 0, 1'b0, 1'b0, 1'b1);        // one more enabled cycle adds the last product
 
         if (errors == 0) $display("PASS - %0d checks performed", checks);
-        else             $display("DONE with %0d error(s)", errors);
+        else             $fatal(1, "DONE with %0d error(s)", errors);
         $finish;
     end
 endmodule

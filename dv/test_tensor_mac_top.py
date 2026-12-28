@@ -5,7 +5,8 @@ computes C = A @ B, and every accepted output beat must be the next expected row
 independent random valid/ready, from always-on to 5%, with junk on in_data_i when not valid.
 Every cycle also checks the stream rules: a stalled output beat does not change, and in_ready_o and
 out_valid_o do not react to in_valid_i or out_ready_i within a cycle.
-Internal signals are read only to prove that the corner cases were reached."""
+Internal signals are read to prove that the corner cases were reached, plus one white-box check: the
+engine never loads from an empty buffer."""
 import random
 from collections import deque
 
@@ -19,7 +20,7 @@ from tmac_model import acc_w, operand, pack, params, unpack
 P = params()
 N, DW, K = P["N"], P["DW"], P["K"]
 ACC_W = acc_w(DW, K)
-PERIOD = 2 * (N - 1) + K + 2          # start + FEED and DRAIN + DONE, from docs/interfaces.md
+PERIOD = 2 * (N - 1) + K + 3          # start + FEED and DRAIN + DONE, from docs/interfaces.md
 FIRST_ROW = K + PERIOD                # first accepted beat to first row, both sides always on
 # (source valid probability, receiver ready probability, tiles)
 PHASES = [(1.0, 1.0, 40), (0.5, 0.5, 60), (1.0, 0.05, 40), (0.1, 1.0, 40), (0.9, 0.2, 60),

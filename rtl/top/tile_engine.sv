@@ -1,6 +1,7 @@
 // tile_engine.sv: controller + A and B skew feeders + N x N output-stationary array.
 // start_i runs one tile: while load_o is high the source presents one operand step per cycle,
-// k = 0 .. K-1 in order (a_col_i = column k of A, b_row_i = row k of B). done_o is high for one
+// k = 0 .. K-1 in order (a_col_i = column k of A, b_row_i = row k of B). load_o rises in the same cycle
+// as the accepted start_i, so step 0 must be ready with it. done_o is high for one
 // cycle when c_o = A x B; c_o then holds until the next start.
 module tile_engine
     import tmac_pkg::*;
@@ -20,7 +21,7 @@ module tile_engine
     output logic                           done_o,
     output logic [N-1:0][N-1:0][ACC_W-1:0] c_o        // c_o[i][j] = C[i][j], signed
 );
-    logic clear, en;
+    logic clear, en, feed_en;
     logic [N-1:0][DW-1:0] a_edge, b_edge;
 
     ctrl #(.N(N), .K(K)) u_ctrl (
@@ -28,13 +29,15 @@ module tile_engine
         .clear_o(clear), .en_o(en), .load_o(load_o), .done_o(done_o), .busy_o(busy_o)
     );
 
+    assign feed_en = en || load_o;                    // step 0 is taken before the array is enabled
+
     skew_feeder #(.N(N), .DW(DW)) u_feed_a (
-        .clk_i(clk_i), .rst_i(rst_i), .en_i(en), .load_i(load_o),
+        .clk_i(clk_i), .rst_i(rst_i), .en_i(feed_en), .load_i(load_o),
         .data_i(a_col_i), .data_o(a_edge)
     );
 
     skew_feeder #(.N(N), .DW(DW)) u_feed_b (
-        .clk_i(clk_i), .rst_i(rst_i), .en_i(en), .load_i(load_o),
+        .clk_i(clk_i), .rst_i(rst_i), .en_i(feed_en), .load_i(load_o),
         .data_i(b_row_i), .data_o(b_edge)
     );
 

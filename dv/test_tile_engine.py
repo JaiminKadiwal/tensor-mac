@@ -1,7 +1,7 @@
 """tile_engine: back-to-back random tiles with no reset between them, random idle gaps, junk on
 the operand ports whenever load_o is low, and start pulses while busy (must be ignored).
-Checks per tile: c_o == A @ B (NumPy) on the done cycle, done exactly 1 + 2(N-1) + K cycles after
-the accepted start, exactly K load cycles, and c_o still holding the tile until the next start."""
+Checks per tile: c_o == A @ B (NumPy) on the done cycle, done exactly 2 + 2(N-1) + K cycles after
+the accepted start, step 0 loaded in the start cycle itself, exactly K load cycles, and c_o still holding the tile until the next start."""
 import random
 
 import numpy as np
@@ -41,7 +41,7 @@ async def tiles_back_to_back(dut):
 
     checks = 0
     prev_c = None                                      # last finished tile, must hold while idle
-    for _ in range(N_TILES):
+    for tile in range(N_TILES):
         A = np.array([[operand(rng, DW) for _ in range(K)] for _ in range(N)], dtype=object)
         B = np.array([[operand(rng, DW) for _ in range(N)] for _ in range(K)], dtype=object)
         C = A.dot(B)
@@ -61,9 +61,14 @@ async def tiles_back_to_back(dut):
 
         await Timer(1, unit="ns")
         dut.start_i.value = 1                          # accepted: busy_o is 0 this cycle
+        dut.a_col_i.value = pack([int(A[i, 0]) for i in range(N)], DW)
+        dut.b_row_i.value = pack([int(B[0, j]) for j in range(N)], DW)
+        await Timer(1, unit="ns")
+        assert int(dut.load_o.value) == 1, "step 0 not taken in the start cycle"
+        checks += 1
         await RisingEdge(dut.clk_i)
 
-        k = loads = 0
+        k = loads = 1
         for cycle in range(1, LAT + 2):
             await Timer(1, unit="ns")
             dut.start_i.value = int(rng.random() < 0.2)   # must be ignored while busy
@@ -83,7 +88,7 @@ async def tiles_back_to_back(dut):
                 got = read_c(dut)
                 for r in range(N):
                     for c in range(N):
-                        assert got[r, c] == C[r, c], f"C[{r}][{c}] got {got[r, c]} exp {C[r, c]}"
+                        assert got[r, c] == C[r, c], f"tile {tile}: C[{r}][{c}] got {got[r, c]} exp {C[r, c]}"
                         checks += 1
             await RisingEdge(dut.clk_i)
 

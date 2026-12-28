@@ -34,7 +34,7 @@ as a `localparam`, so it can't be set too small by hand.
 
 Each PE owns one C[i][j] and accumulates it in place over all K steps. Only DW-bit operands move
 between PEs; the ACC_W-bit accumulator never leaves its cell. The PE is the verified `mac` plus two
-pass-through registers. Weight-stationary would pin one B element per PE and move wide partial
+pass-through registers. The MAC stores the product before adding it, two short steps instead of one long one. Weight-stationary would pin one B element per PE and move wide partial
 sums instead; it wins when the same weights serve a large batch. See decision 001.
 
 ## Geometry and timing
@@ -42,10 +42,11 @@ sums instead; it wins when the same weights serve a large batch. See decision 00
 N x N identical PEs, N^2 MACs per cycle at full rate. Every wire between PEs is one cell long at
 any N. The cost is skew: if A[i][k] enters row i at cycle i + k and B[k][j] enters column j at
 cycle j + k, then after j hops east and i hops south both reach PE(i,j) at cycle **i + j + k**.
-The last product is in the far corner at cycle 2(N-1) + K - 1, so the tile is settled at
+The last pair is multiplied in the far corner at cycle 2(N-1) + K - 1 and added one cycle later, so the tile is
+settled at
 
 ```
-LATENCY = 2(N-1) + K      (wavefront fill and drain 2(N-1), plus accumulation depth K)
+LATENCY = 2(N-1) + K + 1      (fill and drain 2(N-1), accumulation depth K, product register 1)
 ```
 
 ## Block diagram
@@ -57,7 +58,7 @@ LATENCY = 2(N-1) + K      (wavefront fill and drain 2(N-1), plus accumulation de
         +-------------+  load_o, en     +---------------+      +---------------+
         |    ctrl     |---------------->|  skew_feeder  |      |  skew_feeder  |
         | IDLE FEED   |---------------->|      A        |      |      B        |
-        | DRAIN DONE  |                 | lane i: i dly |      | lane j: j dly |
+        | DRAIN DONE  |                 | lane i: 1+i   |      | lane j: 1+j   |
         +-------------+                 +-------+-------+      +-------+-------+
           | clear, en                           | west edge            | north edge
           |                                     v                      v
@@ -89,7 +90,7 @@ late step, so a tile starts only when all K are buffered. The result moves to an
 the next tile runs while the rows are sent. Rules and timing are in [interfaces.md](interfaces.md#tensor_mac_top),
 the reasons in decisions 012 to 015.
 
-Utilization is `K / (2(N-1) + K + 2)` at best: 50% at N = 4, K = 8 and 80% at K = 32. The fill, drain, start
+Utilization is `K / (2(N-1) + K + 3)` at best: 47% at N = 4, K = 8 and 78% at K = 32. The fill, drain, start
 and DONE cycles don't grow with K, so longer tiles use the array better.
 
 ## Planned variant: weight-stationary

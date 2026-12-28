@@ -20,7 +20,8 @@ all: lint sim cocotb formal
 
 lint:
 	@for t in $(TOPS); do verilator --lint-only -Wall --top-module $$t $(RTL) || exit 1; done
-	@echo "lint clean: $(TOPS)"
+	@for t in ctrl tile_engine tensor_mac_top; do verilator --lint-only -Wall -GN=1 -GK=1 --top-module $$t $(RTL) || exit 1; done
+	@echo "lint clean: $(TOPS), and the control path at N=1 K=1"
 
 sim:
 	@mkdir -p sim
@@ -35,7 +36,7 @@ cocotb:
 	done
 
 formal:
-	cd formal && sby -f -d out/mac mac.sby && sby -f --prefix out/fifo fifo.sby
+	cd formal && sby -f --prefix out/mac mac.sby && sby -f --prefix out/fifo fifo.sby
 
 clean:
 	rm -rf sim dv/sim_build dv/__pycache__ dv/results.xml formal/out

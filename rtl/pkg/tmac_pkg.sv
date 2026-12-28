@@ -11,9 +11,10 @@ package tmac_pkg;
     endfunction
 
     // Cycles from the first FEED cycle until the last PE's result is settled: wavefront fill
-    // and drain across the array, 2(N-1), plus the accumulation depth, K.
+    // and drain across the array, 2(N-1), plus the accumulation depth, K, plus 1 for the MAC's
+    // product register.
     function automatic int tile_latency(input int n, input int k);
-        tile_latency = 2*(n-1) + k;
+        tile_latency = 2*(n-1) + k + 1;
     endfunction
 
     // Width of a counter that must hold 0 .. max_val.
@@ -24,8 +25,8 @@ package tmac_pkg;
     // Tile controller phases.
     typedef enum logic [1:0] {
         CTRL_IDLE,   // waiting for start_i; accumulators and results held
-        CTRL_FEED,   // operands are entering the array (real for K cycles, then zero padding)
-        CTRL_DRAIN,  // feeders idle (zeros), last operands travel to the far corner
+        CTRL_FEED,   // operands are entering the array (K real steps, then zero padding)
+        CTRL_DRAIN,  // feeders idle (zeros), last operands travel to the far corner and are added
         CTRL_DONE    // one cycle: c_o is the finished tile
     } ctrl_state_t;
 

@@ -1,5 +1,5 @@
 """ctrl: random start pulses (also while busy) and rare resets, every output checked every cycle
-against a model written from the cycle contract in docs/ctrl.md, not from the RTL's states."""
+against a model written from the cycle contract in docs/tile_control.md, not from the RTL's states."""
 import random
 
 import cocotb
@@ -22,8 +22,8 @@ class CtrlModel:
 
     def outputs(self, start):
         if self.t is None:
-            return dict(clear_o=int(start), en_o=0, load_o=0, done_o=0, busy_o=0)
-        return dict(clear_o=0, en_o=int(self.t < LAT), load_o=int(self.t < K),
+            return dict(clear_o=int(start), en_o=0, load_o=int(start), done_o=0, busy_o=0)
+        return dict(clear_o=0, en_o=int(self.t < LAT), load_o=int(self.t < K - 1),
                     done_o=int(self.t == LAT), busy_o=1)
 
     def step(self, start, rst):

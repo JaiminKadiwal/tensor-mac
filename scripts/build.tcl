@@ -5,20 +5,23 @@
 #   vivado -mode batch -source ../scripts/build.tcl -tclargs 4 8 8       (one size: N DW K)
 #
 # Out of context: at N = 4 the top has more port bits than the package has I/O pins, so no size gets
-# pads and only register-to-register paths are timed. Every period is a full run (synth, opt, place, route, default
-# settings). Fmax is the tightest period that met setup, hold and pulse width after route.
+# pads and only register-to-register paths are timed. Every period is a full run (synth, opt, place, route,
+# default settings) in its own Vivado process: in one long session, synthesis once dropped the whole
+# datapath, and an empty design meets any clock. Fmax is the tightest period that met setup, hold and
+# pulse width after route.
 # Everything lands in build/: results.md (one row per size), and per size a folder with runs.csv
 # (every period tried) and one folder of reports per period. Sizes don't share files, so two can be
 # built at the same time from two folders inside build/ (each run peaks near 2.5 GB of memory).
 
 set part xc7a35tcpg236-1
 set top  tensor_mac_top
+set start 5.0   ;# ns, first period tried
 set step 0.1    ;# ns, resolution of the search
 set give_up 3   ;# stop after this many failed periods in a row below the best one
 
 set root  [file normalize [file join [file dirname [info script]] ..]]
 set out   [file join $root build]
-set sizes [expr {[llength $argv] == 3 ? [list $argv] : {{2 8 8} {4 8 8} {4 16 4}}}]
+set self  [file normalize [info script]]
 file mkdir $out
 set_param general.maxThreads 8
 
@@ -44,11 +47,10 @@ proc found {report check} {
     return $n
 }
 
-# One full run. Returns a dict with the numbers; the reports stay in build/<size>/<period>/.
+# One full run in this process, reports into the current folder. Returns a dict with the numbers.
 proc build {n dw k period} {
-    global part top sources out
-    set dir [file join $out N${n}_DW${dw}_K${k} $period]
-    file mkdir $dir
+    global part top sources
+    set dir [pwd]
     puts "\n#### N=$n DW=$dw K=$k period=$period ns"
     set crit0 [get_msg_config -count -severity {CRITICAL WARNING}]
 
@@ -93,6 +95,12 @@ set_property HD.CLK_SRC BUFGCTRL_X0Y0 \[get_ports clk_i\]"
     if {![regexp {nets with routing errors[ .]*: +(\d+) :} [report_route_status -return_string] -> unrouted]} {
         error "route status not understood"
     }
+    # Nothing of the datapath may be optimized away: every bit of the output register, and one DSP per PE.
+    set out_bits [llength [get_cells -quiet out_c_reg*]]
+    set acc_w [expr {2*$dw + ($k <= 1 ? 1 : int(ceil(log($k)/log(2) - 1e-9)))}]
+    if {$out_bits != $n*$n*$acc_w || [dict get $r dsp] != $n*$n} {
+        error "datapath missing: $out_bits output register bits, [dict get $r dsp] DSPs in $dir"
+    }
     close_project
 
     # Timing may fail, that is the search. None of these may.
@@ -104,11 +112,36 @@ set_property HD.CLK_SRC BUFGCTRL_X0Y0 \[get_ports clk_i\]"
     return $r
 }
 
+# Child process: one run, result left in result.txt.
+if {[lindex $argv 0] eq "run"} {
+    set result [build {*}[lrange $argv 1 end]]
+    save result.txt $result
+    return
+}
+set sizes [expr {[llength $argv] == 3 ? [list $argv] : {{2 8 8} {4 8 8} {4 16 4}}}]
+
+# Start one run in a fresh Vivado and read its numbers back.
+proc spawn {n dw k period} {
+    global out self
+    set dir [file join $out N${n}_DW${dw}_K${k} $period]
+    file delete -force $dir
+    file mkdir $dir
+    set back [pwd]
+    cd $dir
+    set failed [catch {exec -ignorestderr [info nameofexecutable] -mode batch -nojournal -log vivado.log \
+        -source $self -tclargs run $n $dw $k $period > console.txt} msg]
+    cd $back
+    if {$failed || ![file exists $dir/result.txt]} { error "run failed, see $dir/console.txt: $msg" }
+    set f [open $dir/result.txt]; set r [string trim [read $f]]; close $f
+    puts "N=$n DW=$dw K=$k  $period ns  slack [dict get $r wns]  [expr {[dict get $r met] ? {met} : {failed}}]"
+    return $r
+}
+
 # Build once per period and remember the result.
 proc run_once {size period} {
     global tried csv
     if {![info exists tried($size,$period)]} {
-        set r [build {*}$size $period]
+        set r [spawn {*}$size $period]
         set tried($size,$period) $r
         if {[tell $csv] == 0} { puts $csv [join [dict keys $r] ,] }
         puts $csv [join [dict values $r] ,]
@@ -129,7 +162,7 @@ foreach size $sizes {
 
     # Close in: ask next for the delay the last run reached, until that period was already tried.
     set best ""
-    set p 10.0
+    set p [fmt $start]
     while {![info exists tried($size,$p)]} {
         set r [run_once $size $p]
         if {[dict get $r met] && ($best eq "" || $p < $best)} { set best $p }

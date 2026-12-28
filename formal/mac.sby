@@ -1,8 +1,14 @@
 # SymbiYosys job: unbounded proof (k-induction) that the MAC accumulator never overflows.
-# Properties live in the `ifdef FORMAL block of rtl/mac.sv; -DFORMAL keeps them out of sim and lint.
+# Properties live in the `ifdef FORMAL block of rtl/core/mac.sv; -DFORMAL keeps them out of sim and lint.
+# The cover run shows that the worst case itself is reachable: K products of (-2^(DW-1))^2 in the sum.
+
+[tasks]
+prf
+reach
 
 [options]
-mode prove
+prf: mode prove
+reach: mode cover
 depth 20
 
 [engines]

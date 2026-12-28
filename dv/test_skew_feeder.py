@@ -1,5 +1,5 @@
 """skew_feeder: random enable, load, data and rare resets; every lane checked every cycle against
-per-lane delay-line models (lane i = i registers, fed 0 when load is low)."""
+per-lane delay-line models (lane i = 1 + i registers, fed 0 when load is low)."""
 import random
 
 import cocotb
@@ -24,7 +24,7 @@ async def feeder_lanes(dut):
     await RisingEdge(dut.clk_i)
     await RisingEdge(dut.clk_i)
 
-    delay = [[0] * i for i in range(N)]               # delay[i][0] = newest, [-1] = output
+    delay = [[0] * (i + 1) for i in range(N)]               # delay[i][0] = newest, [-1] = output
     checks = 0
     for _ in range(N_CYCLES):
         await Timer(1, unit="ns")
@@ -37,15 +37,15 @@ async def feeder_lanes(dut):
         lane_in = [d if load else 0 for d in data]
         lanes_out = unpack(dut.data_o.value, N, DW)
         for i in range(N):
-            exp = lane_in[0] if i == 0 else delay[i][-1]
+            exp = delay[i][-1]
             got = lanes_out[i]
             assert got == exp, f"lane {i}: got {got} exp {exp}"
             checks += 1
 
         await RisingEdge(dut.clk_i)
-        for i in range(1, N):
+        for i in range(N):
             if rst:
-                delay[i] = [0] * i
+                delay[i] = [0] * (i + 1)
             elif en:
                 delay[i] = [lane_in[i]] + delay[i][:-1]
 

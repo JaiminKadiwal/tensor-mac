@@ -1,7 +1,7 @@
 import random
 import math
 import numpy as np
-from tmac_model import acc_w, pack, params, unpack
+from tmac_model import acc_w, pack, params, tile_latency, unpack
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer
@@ -13,19 +13,20 @@ ACC_W = acc_w(DW, K)
 LO, HI = -(1 << (DW - 1)), 1 << (DW - 1)
 N_CYCLES = 500
 TOTAL = K + N - 1
-LATENCY = 2*(N-1) + K
+LATENCY = tile_latency(N, K)
 # One matmul per test iteration. For each:
 #   1. draw random int8 matrices A (N x K) and B (K x N)
 #   2. golden C = A @ B          (numpy, the independent model)
 #   3. feed the tile into the array SKEWED over cycles, en_i high
 #   4. hold enough cycles for the wavefront to fill + drain + accumulate
 #   5. read every c_o[r][c], compare to golden C[r][c]
-#   6. assert the result appeared on the cycle the latency formula predicts
+# The result must be settled by LATENCY cycles; exact cycle timing is checked in test_tile_engine and test_ctrl.
 
 @cocotb.test()
 async def array_matmul(dut):
     cocotb.start_soon(Clock(dut.clk_i, 10, unit="ns").start())
     check = 0
+    rng = np.random.default_rng(4)
     for cycle in range(N_CYCLES):
             
         # reset (sync, active-high) ...
@@ -40,8 +41,8 @@ async def array_matmul(dut):
         dut.clear_i.value = 0
         await RisingEdge(dut.clk_i)    
 
-        A = np.random.randint(LO, HI, size=(N, K), dtype=np.int64)
-        B = np.random.randint(LO, HI, size=(K, N), dtype=np.int64)
+        A = rng.integers(LO, HI, size=(N, K), dtype=np.int64)
+        B = rng.integers(LO, HI, size=(K, N), dtype=np.int64)
         C = A @ B
 
         for cyc in range(LATENCY):
@@ -69,7 +70,7 @@ async def array_matmul(dut):
             for c in range(N):
                 got = c_flat[r*N + c]   
                 exp = int(C[r][c])                           
-                assert got == exp, f"C[{r}][{c}] : got {got} : exp {exp}"
+                assert got == exp, f"tile {cycle} : C[{r}][{c}] : got {got} : exp {exp}"
                 check += 1                                              
 
     assert check != 0, "vacuous pass: no checks performed"

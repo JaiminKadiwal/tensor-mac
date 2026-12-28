@@ -24,8 +24,9 @@ def acc_w(dw, k):
 
 
 def tile_latency(n, k):
-    """First FEED cycle to settled result: wavefront fill/drain 2(N-1) plus accumulation depth K."""
-    return 2 * (n - 1) + k
+    """First FEED cycle to settled result: wavefront fill/drain 2(N-1) plus accumulation depth K,
+    plus one cycle for the MAC's product register."""
+    return 2 * (n - 1) + k + 1
 
 
 def operand(rng, dw):
