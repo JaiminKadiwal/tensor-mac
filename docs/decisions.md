@@ -82,7 +82,8 @@ Alternative: a stall that freezes the controller, feeders and array together. Th
 starts on the first step, but it changes the verified controller and lets the source's valid drive every
 PE enable in the same cycle. Cost of the buffer: K x 2 x N x DW bits (512 at N = 4, K = 8, DW = 8) and
 the wait for the last step before a tile starts. Lane 0 goes from the FIFO read straight into the first
-PE's multiplier with no register between; the FPGA timing report will show whether that path limits Fmax.
+PE's multiplier with no register between, and that path sets Fmax at all three sizes built
+([verification.md](verification.md#fpga-build)).
 
 ## 013: Copy the result to an output register
 
@@ -100,7 +101,8 @@ An input beat is one operand step k: column k of A in the low half, row k of B i
 flag on row N-1. The array then sets the pace: a tile takes 2(N-1) + K + 2 cycles, always more than the N
 output beats. Alternative: one number per beat. The ports would be narrow, but at N = 4, K = 8 the 64
 input beats would make a tile take 64 cycles instead of 16. Cost: the buses are too wide for the Cmod A7
-pins, so the FPGA build needs a wrapper that supplies data on the chip.
+pins, so running on the board needs a wrapper that supplies data on the chip. The Vivado numbers are built
+out of context, without one.
 
 ## 015: Utilization is measured in the testbench
 

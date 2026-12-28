@@ -24,3 +24,6 @@ Thumbs.db
 LEARNING.md
 ROADMAP.md
 notes/
+
+# FPGA build output (Vivado)
+build/

@@ -60,6 +60,40 @@ Deliberately broken RTL, each run against the test that should catch it:
 Removing `!busy` from the start rule changes nothing, because `ctrl` already ignores a start while busy.
 It stays in the RTL to state the rule.
 
+## FPGA build
+
+`tensor_mac_top` placed and routed for the Cmod A7-35T part, `xc7a35tcpg236-1` (speed grade -1), with
+Vivado 2026.1, default settings, by `scripts/build.tcl`. Fmax is the tightest clock period, in 0.1 ns steps,
+that met setup, hold and pulse width after route; the next three steps down all failed.
+
+| N / DW / K | Period | Fmax | Setup slack | LUT (of which RAM) | FF | DSP | BRAM |
+|---|---|---|---|---|---|---|---|
+| 2/8/8 | 8.4 ns | 119.0 MHz | 0.298 ns | 451 (22) | 219 | 0 | 0 |
+| 4/8/8 | 8.3 ns | 120.5 MHz | 0.014 ns | 1596 (44) | 916 | 0 | 0 |
+| 4/16/4 | 6.6 ns | 151.5 MHz | 0.033 ns | 464 (86) | 737 | 16 | 0 |
+
+**What these numbers are not.** The build is out of context, with no pads: at N = 4 the top has more
+port bits (147 and 271) than the package has I/O pins (106), and 2/8/8 (77) is built the same way so the sizes
+compare. Only register-to-register paths are timed. Paths from input ports, including `rst_i`, and to output
+ports are not timed. Nothing ran on the board.
+
+**Worst path, the same at all three sizes:** FIFO read pointer, through the buffer read and the `load_o` gate
+in the feeder, into the multiplier of PE(0,0). Lane 0 has no register on the way. At DW = 8 the path ends in the
+accumulator (8.29 ns of delay at 4/8/8, half of it wiring). At DW = 16 it ends at the DSP input: 2.88 ns to get
+there, and the rest of the period is the DSP's own setup time, because the multiply and the add both happen
+before its first register.
+
+**Where the logic went:**
+
+- Multipliers: LUTs at DW = 8, one DSP48E1 per PE at DW = 16. That is Vivado's own choice; the RTL has no
+  attributes. It is why the 16-bit design uses fewer LUTs and runs faster.
+- Operand buffer: LUT RAM. No block RAM.
+- Flip-flops: at DW = 8 the count is exactly what the RTL describes, less the relays on the east and south
+  edges that nothing reads. At DW = 16 the accumulators and most operand relays sit inside the DSPs, so the FF
+  column doesn't count them.
+- No latches, no critical warnings, no unconstrained internal paths, no routing errors: the script stops if it finds one.
+  Every port gets a missing I/O delay warning, as expected out of context.
+
 ## How to run
 
 ```bash
@@ -67,6 +101,16 @@ make                    # lint, SV testbench, every cocotb run, formal
 make cocotb             # just the cocotb runs listed in COCOTB_RUNS
 cd dv && MODULE=test_tile_engine TOPLEVEL=tile_engine PARAMS=N=3,K=4 python sim.py
 ```
+
+The FPGA build, from a shell with `vivado` on the path (about 30 minutes for all three sizes):
+
+```bash
+mkdir build && cd build
+vivado -mode batch -source ../scripts/build.tcl                   # all three sizes
+vivado -mode batch -source ../scripts/build.tcl -tclargs 4 8 8    # one size: N DW K
+```
+
+It writes `build/results.md`, and per size every period tried (`runs.csv`) with its reports.
 
 `PARAMS` sets the RTL parameters (through `dv/sim.py`) and the Python model's sizes (through
 `dv/tmac_model.py`) from the same string, so the two can't disagree.

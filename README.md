@@ -4,7 +4,8 @@
 
 A parameterized **signed-integer systolic-array matrix-multiply engine** in SystemVerilog, verified three ways:
 constrained-random cocotb regression against NumPy, an unbounded formal proof with SymbiYosys, and mutation
-testing to show the tests catch real bugs. Open-source tools only; one `make` reproduces every check count and proof below.
+testing to show the tests catch real bugs. One `make`, open-source tools only, reproduces every check count and proof
+below; the FPGA numbers come from one Vivado script.
 
 ## Results
 
@@ -25,6 +26,21 @@ testing to show the tests catch real bugs. Open-source tools only; one `make` re
 FIFO, three broken MACs (swapped clear/enable priority, `signed` removed, accumulate feedback deleted), three broken
 controllers, two broken feeders, and a one-bit-narrower accumulator, which makes the formal proof fail with the exact
 worst-case trace: eight back-to-back (-128) x (-128) products. Full list in [docs/verification.md](docs/verification.md).
+
+### On an FPGA
+
+Post-route results for `tensor_mac_top` on `xc7a35tcpg236-1` (Artix-7, speed grade -1), Vivado 2026.1. Fmax is the
+tightest clock constraint that met timing after route.
+
+| N / DW / K | Fmax | LUT | FF | DSP | BRAM |
+|---|---|---|---|---|---|
+| 2/8/8 | 119.0 MHz | 451 | 219 | 0 | 0 |
+| 4/8/8 | 120.5 MHz | 1596 | 916 | 0 | 0 |
+| 4/16/4 | 151.5 MHz | 464 | 737 | 16 | 0 |
+
+Built out of context: register-to-register paths only, I/O paths not timed, not run on a board. The limit at every
+size is the path from the operand buffer into the first PE's multiplier.
+Details in [docs/verification.md](docs/verification.md#fpga-build).
 
 ## One tile in the waveform
 
@@ -106,6 +122,7 @@ rtl/      files.f                           compile order (packages first), used
 tb/       mac_tb.sv                         SystemVerilog self-checking testbench
 dv/       test_*.py  sim.py  tmac_model.py  cocotb regressions, runner, shared model helpers
 formal/   mac.sby  fifo.sby                 SymbiYosys proof jobs
+scripts/  build.tcl                         Vivado place and route, Fmax search
 docs/     spec, arch, interfaces, tile_control, verification, decisions, status
 ```
 
@@ -114,7 +131,7 @@ docs/     spec, arch, interfaces, tile_control, verification, decisions, status
 - [x] MAC, processing element, N x N array, each verified (above)
 - [x] Control FSM and operand feeders, integrated as `tile_engine` and verified at 4 sizes
 - [x] Top level with ready/valid streams, verified under random backpressure at 6 sizes, utilization measured
-- [ ] FPGA implementation on Artix-7 (xc7a35t) in Vivado: LUT, DSP, Fmax and timing report
+- [x] FPGA place and route on Artix-7 (xc7a35t) in Vivado, out of context: LUT, DSP, Fmax and worst path at 3 sizes
 - [ ] UVM environment for the MAC; formal checks on the controller
 - [ ] Weight-stationary variant, measured against output-stationary on the same tests
 

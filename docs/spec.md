@@ -22,4 +22,4 @@ Each requirement names the test that checks it. Results are in [verification.md]
 
 - Matrices bigger than N x N: tiled by the caller, one N x N tile per `start_i`.
 - Weight-stationary dataflow: stretch goal, see [arch.md](arch.md#planned-variant-weight-stationary).
-- FPGA timing and utilization: M16.
+- Running on the board. The FPGA build is out of context, see [verification.md](verification.md#fpga-build).
