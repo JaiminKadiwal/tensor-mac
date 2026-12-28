@@ -4,8 +4,8 @@
 
 A parameterized **signed-integer systolic-array matrix-multiply engine** in SystemVerilog, verified three ways:
 constrained-random cocotb regression against NumPy, an unbounded formal proof with SymbiYosys, and mutation
-testing to show the tests catch real bugs. One `make`, open-source tools only, reproduces every check count and proof
-below; the FPGA numbers come from one Vivado script.
+testing to show the tests catch real bugs. The MAC also has a UVM bench. One `make`, open-source tools only, reproduces
+every check count and proof below except the UVM row; that row and the FPGA numbers need Vivado and don't run in CI.
 
 ## Results
 
@@ -14,6 +14,7 @@ below; the FPGA numbers come from one Vivado script.
 | `mac` | signed DW x DW multiply, product register, ACC_W accumulator, sync clear and enable | SV testbench (signed corners, accumulate over K, clear while enabled) | 18 / 18 checks |
 | | | cocotb, constrained random vs an independent Python model | 10,000 checks, 0 mismatches |
 | | | formal (SymbiYosys + z3): accumulator can't overflow with up to K non-zero products per clear | proven for all time (k-induction) |
+| | | UVM (Vivado xsim, run locally): random and corner tests, reference-model scoreboard, functional coverage | 100,384 checks over 6 runs, 57 of 57 coverage bins |
 | `pe` | output-stationary processing element: one MAC + registered A and B relay | cocotb vs a two-chain reference model | 10,000 checks, 0 mismatches |
 | `systolic_array` | N x N grid of PEs, A flows east, B flows south | cocotb vs NumPy `A @ B`, 500 random tiles | 2,000 checks at N=2, 4,500 at N=3, 0 mismatches |
 | `ctrl` | tile FSM: IDLE, FEED, DRAIN, DONE | cocotb vs a cycle-contract model, random starts and resets | 25,000 checks at each of 3 sizes |
@@ -26,6 +27,7 @@ below; the FPGA numbers come from one Vivado script.
 FIFO, five broken controllers, three around the operand feeders, six broken MACs (among them `signed` removed and
 the product register bypassed), and a one-bit-narrower accumulator, which makes the formal proof fail with the exact
 worst-case trace: eight back-to-back (-128) x (-128) products. Full list in [docs/verification.md](docs/verification.md).
+The UVM bench catches nine broken MACs, including that narrow accumulator, which its random test alone misses.
 
 ### On an FPGA
 
@@ -95,6 +97,9 @@ Design docs: [requirements](docs/spec.md), [architecture](docs/arch.md), [interf
   Clearing only on the accepted start keeps the result and still never collides with an accumulate.
 - **Ports that compiled but never connected.** Icarus accepted unpacked-array ports between two modules and left them
   X. The array had passed alone because cocotb drove its ports directly. Lane buses are packed now.
+- **20,007 checks that tested almost nothing.** The first random UVM run passed, but functional coverage was 33%. With
+  the K-product limit written as a constraint, xsim ignored the `dist` weights and made nearly every clock a reset. The
+  sequence now applies the limit after `randomize()`.
 - **An FSM that only broke at N=1.** With one PE there was no drain cycle; the controller visited DRAIN anyway and
   missed its exit. The controller test runs at N=1 now.
 
@@ -110,6 +115,7 @@ make            # lint + SV testbench + 22 cocotb runs + formal proofs of the MA
 ```
 
 Single steps: `make lint`, `make sim`, `make cocotb`, `make formal`, `make clean`.
+`make uvm` runs the UVM bench and needs Vivado's simulator ([how to run](docs/verification.md#how-to-run)).
 Tested on Ubuntu with Icarus 12.0, Verilator 5.032, Yosys 0.52, SymbiYosys 0.66, z3 4.13, Python 3.13, cocotb 2.0.1.
 
 ## Layout
@@ -124,6 +130,7 @@ rtl/      files.f                           compile order (packages first), used
           tensor_mac_top.sv                 ready/valid streams around tile_engine
 tb/       mac_tb.sv                         SystemVerilog self-checking testbench
 dv/       test_*.py  sim.py  tmac_model.py  cocotb regressions, runner, shared model helpers
+  uvm/    mac_*.sv  mac_*.svh  run.py       UVM bench for the MAC and its runner
 formal/   mac.sby  fifo.sby                 SymbiYosys proof jobs
 scripts/  build.tcl                         Vivado place and route, Fmax search
 docs/     spec, arch, interfaces, tile_control, verification, decisions, status
@@ -135,7 +142,8 @@ docs/     spec, arch, interfaces, tile_control, verification, decisions, status
 - [x] Control FSM and operand feeders, integrated as `tile_engine` and verified at 4 sizes
 - [x] Top level with ready/valid streams, verified under random backpressure at 6 sizes, utilization measured
 - [x] FPGA place and route on Artix-7 (xc7a35t) in Vivado, out of context: LUT, DSP, Fmax and worst path at 3 sizes
-- [ ] UVM environment for the MAC; formal checks on the controller
+- [x] UVM bench for the MAC with functional coverage (local runs, Vivado xsim)
+- [ ] Formal checks on the controller
 - [ ] Weight-stationary variant, measured against output-stationary on the same tests
 
 ## License

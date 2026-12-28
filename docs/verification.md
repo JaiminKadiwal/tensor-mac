@@ -1,7 +1,7 @@
 # Verification
 
 Every block is checked against a model written separately from the RTL, with a printed check count
-(a pass with 0 checks fails). `make` reproduces the results table; the
+(a pass with 0 checks fails). `make` reproduces the results table except the UVM row, which needs Vivado; the
 mutants were applied by hand.
 
 ## Results
@@ -11,6 +11,7 @@ mutants were applied by hand.
 | `mac` | SV testbench: signed corners, accumulate over K, clear while enabled | -/8/8 | 18 checks |
 | `mac` | cocotb, constrained random vs a Python model | -/8/8 | 10,000 checks, 0 mismatches |
 | `mac` | formal: accumulator never overflows for up to K non-zero products per clear, with any number of zero products around them (shadow accumulator + magnitude-vs-depth invariant); a cover shows the worst-case sum is reachable | -/8/8 | proven, k-induction |
+| `mac` | UVM: random test on 5 seeds and a directed corner test, `acc_o` vs a model on every clock. Local only, not in CI: see [UVM bench](#uvm-bench-for-the-mac) | -/8/8 | 100,384 checks, 57 of 57 coverage bins |
 | `pe` | cocotb vs a two-chain model (MAC contract + relay contract) | -/8/8 | 10,000 checks |
 | `systolic_array` | cocotb, hand-skewed tiles vs NumPy | 2/8/8, 3/8/4 | 2,000 and 4,500 checks |
 | `ctrl` | cocotb, random starts (also while busy) and resets vs a contract model, 5 outputs every cycle | 2/-/8, 1/-/3, 3/-/4 | 25,000 checks each |
@@ -35,7 +36,7 @@ Deliberately broken RTL, each run against the test that should catch it:
 | `mac`: clear keeps the product in flight | `test_mac` | accumulator not 0 after clear |
 | `mac`: product register ignores the enable | `test_mac` | mismatch after a pause |
 | `mac`: product register bypassed | `test_mac` | product one cycle early |
-| `mac`: ACC_W one bit narrower | formal | counterexample: eight (-128) x (-128) |
+| `mac`: ACC_W one bit narrower | formal, UVM corner test | counterexample: eight (-128) x (-128) |
 | `ctrl`: clear for all of IDLE (the first draft) | `test_tile_engine` | result not held while idle |
 | `ctrl`: N = 1 skips DRAIN | `test_ctrl` N=1 | `en_o` low one cycle early |
 | `ctrl`: tile one cycle too short | `test_ctrl`, `test_tile_engine` | `en_o` low, `done_o` high one cycle early |
@@ -65,6 +66,53 @@ Deliberately broken RTL, each run against the test that should catch it:
 
 Removing `!busy` from the start rule changes nothing, because `ctrl` already ignores a start while busy.
 It stays in the RTL to state the rule.
+
+The UVM bench was also run against nine broken MACs: the seven above, plus one where the enable beats the reset
+and one where the reset keeps the product in flight. It catches all nine. The corner test alone catches each of
+them. The random test misses one, the narrow accumulator, because it never reaches a full-scale sum.
+
+## UVM bench for the MAC
+
+`dv/uvm/` holds a UVM 1.2 bench for `mac.sv` at DW = 8, K = 8. It runs in Vivado's simulator, xsim. GitHub's
+machines don't have Vivado, so **CI does not run it**: the numbers here come from local runs with Vivado 2026.1.
+
+```
+test > env > agent:  sequence -> sequencer -> driver -> mac_if -> MAC
+                                              monitor <- mac_if
+             monitor -> scoreboard (model, compares acc_o)
+             monitor -> coverage   (57 bins)
+```
+
+- **Transaction:** one clock of `rst`, `clear`, `en`, `a`, `b`.
+- **Timing:** a clocking block samples just before the rising edge and drives 1 ns after it. One sample holds the
+  inputs the edge is about to take and the `acc_o` left by earlier edges, so the scoreboard compares first and
+  then steps its model.
+- **Model:** written from [interfaces.md](interfaces.md). An enabled edge adds the waiting product to the sum, then
+  the new product waits. Clear or reset empties both.
+- **Legal inputs:** at most K non-zero products between clears. The sequences keep to it and the scoreboard reports
+  an error if one doesn't.
+
+| Test | Seeds | Checks per run | Bins hit per run |
+|---|---|---|---|
+| `mac_corner_test`: every operand pair class, pauses, all control mixes, clear and reset at each depth, both extreme sums | fixed list | 349 | 57 of 57 |
+| `mac_random_test`: 20,000 weighted random clocks | 1 to 5 | 20,007 | 53 to 55 of 57 |
+
+| Coverage group | Bins |
+|---|---|
+| `a` class x `b` class (-128, negative, 0, positive, 127), on edges that take them | 25 |
+| all 8 mixes of reset, clear and enable x product in flight or not | 16 |
+| pause of 1, 2 to 3, or 4 or more clocks x product in flight or not | 6 |
+| non-zero products so far (0, 1, 2 to 7, 8) x stopped by clear or reset | 8 |
+| `acc_o` at 131,072 and at -130,048, the largest and smallest legal sums | 2 |
+
+No random seed reached either extreme sum, which needs eight extreme operand pairs in a row. Those two bins come
+only from the corner test. The other bins a random seed misses all need reset and clear on the same clock, which is
+rare at the random test's weights.
+
+xsim can exit 0 after a `UVM_ERROR`, so `run.py` reads each log. A run fails on a compile error, any `UVM_ERROR` or
+`UVM_FATAL`, a missing report, 0 checks, the wrong test, or two runs with the same inputs. `make uvm` also
+fails if any bin is never hit. The first five and the unhit bin were each provoked on purpose and returned a failure. xsim's own bin report needs a paid Vivado licence, so the bench
+prints a count per bin, and the run fails if those counts disagree with the covergroups.
 
 ## FPGA build
 
@@ -116,6 +164,16 @@ make                    # lint, SV testbench, every cocotb run, formal
 make cocotb             # just the cocotb runs listed in COCOTB_RUNS
 cd dv && MODULE=test_tile_engine TOPLEVEL=tile_engine PARAMS=N=3,K=4 python sim.py
 ```
+
+The UVM bench needs Vivado 2026.1 and isn't part of `make` (about 25 seconds, tested with Windows Vivado called from WSL):
+
+```bash
+make uvm                                                  # corner test, then random test on seeds 1 to 5
+make uvm SEED=7                                           # corner test, then random test on seed 7
+make uvm VIVADO_BIN=C:/AMDDesignTools/2026.1/Vivado/bin   # if Vivado is somewhere else
+```
+
+Logs go to `sim/uvm/`, one folder per test and seed.
 
 The FPGA build, from a shell with `vivado` on the path (about 45 minutes for all three sizes):
 

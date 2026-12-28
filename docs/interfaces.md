@@ -27,6 +27,9 @@ Every block's ports, widths, and what each signal means in time.
 Priority on each edge: `rst_i`, then `clear_i`, then `en_i`, else hold. A product shows in `acc_o` after the
 second enabled edge, so K products need K + 1 enabled cycles.
 
+The caller sends at most K non-zero products between clears; zero products are free. Past that the sum may not
+fit in `ACC_W`.
+
 ## pe
 
 `mac` ports plus:
